@@ -12,6 +12,9 @@ type Configuration = {
   projectName: string
   resourceNames: { *: string }
   tags: { *: string }
+  runnerNetwork: {
+    subnetPrefix: string
+  }?
   network: {
     hubAddressPrefix: string
     bastionSubnetPrefix: string

@@ -30,7 +30,7 @@ resource endpointNsg 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
   location: config.location
   tags: tags
   properties: {
-    securityRules: [
+    securityRules: concat([
       {
         name: 'HttpsFromJumpbox'
         properties: {
@@ -71,7 +71,21 @@ resource endpointNsg 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
           destinationPortRange: '*'
         }
       }
-    ]
+    ], config.?runnerNetwork != null ? [
+      {
+        name: 'HttpsFromRunner'
+        properties: {
+          priority: 120
+          direction: 'Inbound'
+          access: 'Allow'
+          protocol: 'Tcp'
+          sourceAddressPrefix: config.runnerNetwork!.subnetPrefix
+          sourcePortRange: '*'
+          destinationAddressPrefix: config.network.privateEndpointSubnetPrefix
+          destinationPortRange: '443'
+        }
+      }
+    ] : [])
   }
 }
 

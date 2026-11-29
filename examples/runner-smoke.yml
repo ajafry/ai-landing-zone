@@ -1,0 +1,75 @@
+name: Private runner smoke check
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: foundry-private-deployment
+  cancel-in-progress: false
+
+jobs:
+  private-check:
+    if: github.ref == 'refs/heads/main'
+    environment: foundry-private
+    runs-on: [self-hosted, linux, x64, foundry-private]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AZURE_CONFIG_DIR: ${{ runner.temp }}/azure-${{ github.run_id }}-${{ github.run_attempt }}
+      AZURE_LOGIN_POST_CLEANUP: "false"
+      AZURE_AI_PROJECT_ENDPOINT: ${{ vars.AZURE_AI_PROJECT_ENDPOINT }}
+      PRIVATE_ENDPOINT_CIDR: ${{ vars.PRIVATE_ENDPOINT_CIDR }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Require private project DNS and HTTPS
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import ipaddress
+          import os
+          import socket
+          import ssl
+          from urllib.parse import urlsplit
+          endpoint = urlsplit(os.environ["AZURE_AI_PROJECT_ENDPOINT"])
+          if endpoint.scheme != "https" or not endpoint.hostname or endpoint.username or endpoint.password:
+              raise SystemExit("Set the intended HTTPS project endpoint.")
+          addresses = {entry[4][0] for entry in socket.getaddrinfo(endpoint.hostname, 443, type=socket.SOCK_STREAM)}
+          allowed = ipaddress.ip_network(os.environ["PRIVATE_ENDPOINT_CIDR"])
+          if not addresses or any(ipaddress.ip_address(address) not in allowed for address in addresses):
+              raise SystemExit("Project DNS is not confined to the intended private-endpoint subnet.")
+          with socket.create_connection((sorted(addresses)[0], 443), timeout=15) as connection:
+              with ssl.create_default_context().wrap_socket(connection, server_hostname=endpoint.hostname):
+                  pass
+          print("OIDC login succeeded; private DNS and TLS/443 verified. Agent invocation is a separate check.")
+          PY
+      - name: Clear this job's Azure authentication files
+        if: always()
+        shell: bash
+        run: |
+          if test -d "$AZURE_CONFIG_DIR"; then
+            az account clear
+          fi
+          python3 - <<'PY'
+          import os
+          import shutil
+          from pathlib import Path
+          expected = Path(os.environ["RUNNER_TEMP"]).resolve() / (
+              f'azure-{os.environ["GITHUB_RUN_ID"]}-{os.environ["GITHUB_RUN_ATTEMPT"]}'
+          )
+          actual = Path(os.environ["AZURE_CONFIG_DIR"]).resolve()
+          if actual != expected:
+              raise SystemExit("Refusing to remove an unexpected Azure configuration directory.")
+          if actual.exists():
+              shutil.rmtree(actual)
+          PY

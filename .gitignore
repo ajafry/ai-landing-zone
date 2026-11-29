@@ -15,6 +15,9 @@
 
 # Generated ARM templates (keep Bicep sources and default configuration)
 /infra/main.json
+/infra/runner.json
+/infra/runner-network.json
+/infra/runner-group.json
 /infra/types.json
 /infra/modules/*.json
 
@@ -35,3 +38,5 @@ TestResults/
 .DS_Store
 Thumbs.db
 Desktop.ini
+__pycache__/
+*.pyc

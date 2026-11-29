@@ -251,7 +251,7 @@ resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
   tags: tags
   properties: {
     addressSpace: { addressPrefixes: [network.hubAddressPrefix] }
-    subnets: [
+    subnets: concat([
       {
         name: 'AzureBastionSubnet'
         properties: {
@@ -273,7 +273,17 @@ resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
           defaultOutboundAccess: false
         }
       }
-    ]
+    ], config.?runnerNetwork != null ? [
+      {
+        name: 'snet-runner'
+        properties: {
+          addressPrefix: config.runnerNetwork!.subnetPrefix
+          networkSecurityGroup: { id: resourceId('Microsoft.Network/networkSecurityGroups', 'nsg-${names.hubVnet}-runner') }
+          routeTable: { id: resourceId('Microsoft.Network/routeTables', 'rt-${names.hubVnet}-runners') }
+          defaultOutboundAccess: false
+        }
+      }
+    ] : [])
   }
 }
 
