@@ -16,6 +16,9 @@ if ($Stage -eq 'provisioning') {
 
 $config = Get-Configuration $ConfigurationPath
 $context = Get-InteractiveAzureContext
+if ($Stage -in @('hub', 'foundation')) {
+    Assert-RunnerNetworkPreserved -Config $config -SubscriptionId $context.SubscriptionId
+}
 $template = Join-Path $PSScriptRoot '..\infra\main.bicep'
 $parameters = @{
     stage = @{ value = $Stage }

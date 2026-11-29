@@ -4,6 +4,10 @@ Modular Bicep for a **single-subscription, Azure public-cloud hub/spoke lab**. A
 
 **This repository does not deploy anything automatically.** Review configuration, costs, licensing, regional availability, quota, and what-if output before using `-Apply`.
 
+**Optional private GitHub Actions runner:** use the [step-by-step persistent Linux runner guide](docs/self-hosted-runners.md).
+One guided `scripts\Setup-Runner.ps1` command handles the separate VM, private networking, registration and project-scoped OIDC.
+No GitHub App, controller or runner vault is required. The Foundry deployment sequence is unchanged.
+
 ## Architecture and security boundaries
 
 | Resource group | Resources |

@@ -157,6 +157,7 @@ foreach ($nic in $nics) {
 }
 $bastionNsg = @($resources | Where-Object {
     $_.type -eq 'Microsoft.Network/networkSecurityGroups' -and
+    $_.properties.securityRules -is [array] -and
     $_.properties.securityRules.name -contains 'HttpsFromInternet'
 })[0]
 $bastionTargets = @($bastionNsg.properties.securityRules | Where-Object {
@@ -252,6 +253,7 @@ if ($IsWindows) {
     function az {
         $cliArguments = @($args)
         $global:LASTEXITCODE = 0
+        if ($cliArguments[0] -eq 'group' -and $cliArguments[1] -eq 'exists') { return 'false' }
         if ($cliArguments[0] -eq 'account' -and $cliArguments[1] -eq 'show') {
             return (@{ environmentName = 'AzureCloud'; id = $global:LandingZoneTestState.SubscriptionId; user = @{ type = 'user' } } | ConvertTo-Json)
         }

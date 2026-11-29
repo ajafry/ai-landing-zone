@@ -1,0 +1,19 @@
+{
+  "repository": "OWNER/REPOSITORY",
+  "trustedBranch": "main",
+  "workflowPath": ".github/workflows/deploy-foundry-agent.yml",
+  "githubEnvironment": "foundry-private",
+  "runnerLabel": "foundry-private",
+  "vmSize": "Standard_D2s_v4",
+  "osDiskSizeGB": 64,
+  "adminUsername": "runneradmin",
+  "runnerVersion": "",
+  "runnerSha256": "",
+  "subscriptionId": "",
+  "sshKeyPath": "",
+  "additionalFqdns": [
+    "packagefeedproxy.microsoft.io",
+    "ms-feed-25.pkgs.visualstudio.com",
+    "*.vsblob.vsassets.io"
+  ]
+}

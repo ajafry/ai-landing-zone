@@ -122,7 +122,7 @@ function Assert-Configuration {
         if (-not $Config.ContainsKey($key)) { throw "Missing configuration property: $key" }
     }
     $unexpected = @($Config.Keys | Where-Object {
-        $_ -notin @('location', 'workloadName', 'nameSuffix', 'projectName', 'resourceNames', 'tags', 'network', 'hub', 'vm', 'services', 'models')
+        $_ -notin @('location', 'workloadName', 'nameSuffix', 'projectName', 'resourceNames', 'tags', 'network', 'hub', 'vm', 'services', 'models', 'runnerNetwork')
     })
     if ($unexpected.Count) { throw "Unsupported configuration properties: $($unexpected -join ', ')" }
     foreach ($key in @('workloadName', 'nameSuffix')) {
@@ -169,6 +169,12 @@ function Assert-Configuration {
         @{ Range = (Get-NetworkRange $Config.network.agentSubnetPrefix); Parent = $spoke; MaximumPrefix = 27 },
         @{ Range = (Get-NetworkRange $Config.network.privateEndpointSubnetPrefix); Parent = $spoke; MaximumPrefix = 27 }
     )
+    if ($Config['runnerNetwork']) {
+        if (@($Config.runnerNetwork.Keys).Count -ne 1 -or -not $Config.runnerNetwork.ContainsKey('subnetPrefix')) {
+            throw 'Use runnerNetwork.subnetPrefix for the persistent runner. Retired controller/worker settings must be cleaned up first.'
+        }
+        $subnets += @{ Range = (Get-NetworkRange $Config.runnerNetwork.subnetPrefix); Parent = $hub; MaximumPrefix = 27 }
+    }
     foreach ($subnet in $subnets) {
         if ($subnet.Range.Start -lt $subnet.Parent.Start -or $subnet.Range.End -gt $subnet.Parent.End) {
             throw "Subnet is outside its VNet: $($subnet.Range.Cidr)"
@@ -207,6 +213,28 @@ function Get-Configuration {
     return $config
 }
 
+function Assert-RunnerNetworkPreserved {
+    param([hashtable] $Config, [string] $SubscriptionId)
+    $stem = "$($Config.workloadName)-$($Config.nameSuffix)"
+    $group = if ($Config.resourceNames['hubResourceGroup']) { $Config.resourceNames.hubResourceGroup } else { "rg-$stem-hub" }
+    $vnet = if ($Config.resourceNames['hubVnet']) { $Config.resourceNames.hubVnet } else { "vnet-$stem-hub" }
+    if (-not (Invoke-AzureCli @('group', 'exists', '--name', $group, '--subscription', $SubscriptionId))) { return }
+    $networks = @(Invoke-AzureCli @('network', 'vnet', 'list', '--resource-group', $group, '--subscription', $SubscriptionId))
+    $current = @($networks | Where-Object name -eq $vnet)
+    if (-not $current.Count) { return }
+    if (@($current[0].subnets | Where-Object { $_.name -in @('snet-runner-control', 'snet-runner-workers') }).Count) {
+        throw 'Retired ephemeral-runner subnets still exist. Clean up that setup before redeploying hub/foundation.'
+    }
+    $subnet = @($current[0].subnets | Where-Object name -eq 'snet-runner')
+    if ($Config['runnerNetwork'] -and -not $subnet.Count) {
+        throw 'Runner configuration is present but its networking is not deployed. Finish Setup-Runner.ps1 before redeploying hub/foundation.'
+    }
+    if ($subnet.Count -and (-not $Config['runnerNetwork'] -or
+        $Config.runnerNetwork.subnetPrefix -ne $subnet[0].addressPrefix)) {
+        throw 'Runner subnet already exists. Preserve its matching runnerNetwork.subnetPrefix before redeploying hub/foundation.'
+    }
+}
+
 function Get-InteractiveAzureContext {
     $account = Invoke-AzureCli @('account', 'show')
     if ($account.environmentName -ne 'AzureCloud') { throw 'This template supports Azure public cloud only.' }
@@ -235,13 +263,22 @@ function Set-PrivateJumpboxDisk {
         [Parameter(Mandatory)][hashtable] $Names,
         [Parameter(Mandatory)][string] $SubscriptionId
     )
-    $vm = Invoke-AzureCli @('vm', 'show', '--resource-group', $Names.hubResourceGroup,
-        '--name', $Names.jumpbox, '--subscription', $SubscriptionId)
-    if ($vm.provisioningState -ne 'Succeeded') { throw 'The jumpbox must be provisioned before hardening its OS disk.' }
+    Set-PrivateVmDisk -ResourceGroupName $Names.hubResourceGroup -VmName $Names.jumpbox -SubscriptionId $SubscriptionId
+}
+
+function Set-PrivateVmDisk {
+    param(
+        [Parameter(Mandatory)][string] $ResourceGroupName,
+        [Parameter(Mandatory)][string] $VmName,
+        [Parameter(Mandatory)][string] $SubscriptionId
+    )
+    $vm = Invoke-AzureCli @('vm', 'show', '--resource-group', $ResourceGroupName,
+        '--name', $VmName, '--subscription', $SubscriptionId)
+    if ($vm.provisioningState -ne 'Succeeded') { throw 'The VM must be provisioned before hardening its OS disk.' }
     $diskId = $vm.storageProfile.osDisk.managedDisk.id
-    $prefix = "/subscriptions/$SubscriptionId/resourceGroups/$($Names.hubResourceGroup)/providers/Microsoft.Compute/disks/"
+    $prefix = "/subscriptions/$SubscriptionId/resourceGroups/$ResourceGroupName/providers/Microsoft.Compute/disks/"
     if (-not $diskId.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
-        throw 'The jumpbox OS disk is outside the expected hub resource group.'
+        throw 'The VM OS disk is outside the expected resource group.'
     }
     $disk = Invoke-AzureCli @('disk', 'show', '--ids', $diskId, '--subscription', $SubscriptionId)
     if ($disk.networkAccessPolicy -ne 'DenyAll' -or $disk.publicNetworkAccess -ne 'Disabled') {
@@ -251,5 +288,5 @@ function Set-PrivateJumpboxDisk {
     if ($disk.networkAccessPolicy -ne 'DenyAll' -or $disk.publicNetworkAccess -ne 'Disabled') {
         throw 'The OS disk update did not disable disk export networking.'
     }
-    Write-Host 'Jumpbox OS disk export networking is disabled.'
+    Write-Host 'VM OS disk export networking is disabled.'
 }
